@@ -44,3 +44,8 @@ Dalla pagina admin, in quest'ordine:
 
 I progetti gratuiti di Supabase vanno in pausa dopo circa una settimana senza uso:
 in quel caso si riattivano dal sito di Supabase.
+
+## Aggiornare il sito
+
+Quando cambi un file in `js/` o `css/`, aumenta il numero `?v=` in `index.html` e
+`admin.html`: altrimenti i browser possono usare per un po' i file vecchi.
