@@ -19,11 +19,14 @@ async function chiama(funzione, parametri = {}) {
       method: 'POST',
       headers: { apikey: chiave, 'Content-Type': 'application/json' },
       body: JSON.stringify(parametri),
+      signal: AbortSignal.timeout?.(15000),
     });
   } catch {
-    throw new Error('Connessione assente. Controlla internet e riprova.');
+    const errore = new Error('Connessione assente. Riprova quando torna il segnale.');
+    errore.rete = true;
+    throw errore;
   }
-  const testo = await risposta.text();
+  const testo = await risposta.text().catch(() => '');
   let dati = null;
   try { dati = testo ? JSON.parse(testo) : null; } catch { /* risposta non JSON */ }
   if (!risposta.ok) {

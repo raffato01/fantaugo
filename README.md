@@ -47,5 +47,6 @@ in quel caso si riattivano dal sito di Supabase.
 
 ## Aggiornare il sito
 
-Quando cambi un file in `js/` o `css/`, aumenta il numero `?v=` in `index.html` e
-`admin.html`: altrimenti i browser possono usare per un po' i file vecchi.
+Quando cambi un file in `js/`, `css/`, `img/` o `fonts/`, aumenta lo stesso numero in
+tre punti: `?v=` in `index.html`, `?v=` in `admin.html` e `VERSIONE` in `sw.js`.
+Altrimenti i telefoni continuano a usare i file vecchi.

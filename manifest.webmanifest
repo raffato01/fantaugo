@@ -1,0 +1,18 @@
+{
+  "name": "Fanta Ugo",
+  "short_name": "Fanta Ugo",
+  "description": "Cosa farà Ugo alla messa di Natale?",
+  "lang": "it",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#17255f",
+  "theme_color": "#17255f",
+  "icons": [
+    { "src": "img/icona-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icona-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
