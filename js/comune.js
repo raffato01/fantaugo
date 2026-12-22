@@ -104,6 +104,3 @@ function tabellaClassifica(classifica, azioni, moltiplicatore, mioId) {
           h('b', {}, a.fatta ? segno(a.punti * (jolly ? moltiplicatore : 1)) : 'non fatta'));
       }))))));
 }
-
-// "costa 20 ughi" per chi si paga, "ti dà 10 ughi" per chi regala ughi.
-const prezzo = (costo) => (costo < 0 ? `ti dà ${plurale(-costo, 'ugo', 'ughi')}` : `costa ${plurale(costo, 'ugo', 'ughi')}`);

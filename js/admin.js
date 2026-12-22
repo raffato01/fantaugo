@@ -168,7 +168,7 @@ function rigaAzione(a) {
     onsubmit: (e) => {
       e.preventDefault();
       const [p, c] = [numero(punti.value), numero(costo.value)];
-      if (!p || Number.isNaN(c)) avviso('Scrivi punti e costo come numeri interi, per esempio +10 e 20.', true);
+      if (!p || !(c >= 0)) avviso('Scrivi numeri interi, per esempio +10 punti e 20 di costo. Il costo non può essere negativo.', true);
       else fai('admin_salva_azione', { p_id: a?.id ?? null, p_nome: nome.value, p_punti: p, p_costo: c }, 'Azione salvata');
     },
   }, nome, punti, costo, h('button', {}, a ? 'Salva' : 'Aggiungi'),
@@ -185,11 +185,11 @@ function vistaAzioni() {
   const gruppo = (titolo, azioni) => azioni.length > 0 && [h('h3', {}, titolo), h('div', {}, azioni.map(rigaAzione))];
   return [
     h('h2', {}, 'Bonus e malus'),
-    h('p', { class: 'nota' }, 'Per ogni azione: punti, poi costo in ughi. Punti negativi per i malus. Con un costo negativo l\'azione regala ughi a chi la sceglie.'),
+    h('p', { class: 'nota' }, 'Per ogni azione: punti, poi costo in ughi. Punti negativi per i malus. Ogni squadra deve scegliere almeno un malus.'),
     dati.utenti.some((u) => u.squadra)
       && h('p', { class: 'nota' }, 'Ci sono già squadre salvate. Se cambi i costi, controlla in Account quelle da rifare.'),
     rigaAzione(null),
-    incolla('molte-azioni', 'Incolla molte azioni insieme', 'Saluta gli scout ; 10 ; 25\nPerde il segno sul libro ; -10 ; -10',
+    incolla('molte-azioni', 'Incolla molte azioni insieme', 'Saluta gli scout ; 10 ; 25\nPerde il segno sul libro ; -10 ; 10',
       (nome, punti, costo) => conToken('admin_salva_azione', { p_id: null, p_nome: nome, p_punti: punti, p_costo: costo })),
     gruppo('Bonus', dati.azioni.filter((a) => a.punti > 0)),
     gruppo('Malus', dati.azioni.filter((a) => a.punti < 0)),
@@ -204,7 +204,9 @@ function problema(u) {
   const { azioni, jolly } = u.squadra;
   const { budget, dimensione, moltiplicatore } = dati.config;
   const spesa = azioni.reduce((s, id) => s + costi.get(id), 0);
-  const valida = azioni.length > 0 && azioni.length <= dimensione && spesa <= budget && (jolly !== null || moltiplicatore === 1);
+  const malus = new Set(dati.azioni.filter((a) => a.punti < 0).map((a) => a.id));
+  const haMalus = !malus.size || azioni.some((id) => malus.has(id));
+  const valida = haMalus && azioni.length > 0 && azioni.length <= dimensione && spesa <= budget && (jolly !== null || moltiplicatore === 1);
   return valida ? null : 'Squadra da rifare';
 }
 

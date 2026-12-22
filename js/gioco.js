@@ -47,6 +47,8 @@ function mostra() {
 }
 
 const scelte = () => dati.azioni.filter((a) => bozza.azioni.has(a.id));
+// Vero finche' manca il malus obbligatorio.
+const mancaMalus = () => dati.azioni.some((a) => a.punti < 0) && !scelte().some((a) => a.punti < 0);
 const speso = () => scelte().reduce((s, a) => s + a.costo, 0);
 
 // Il palco: un riflettore per ogni azione che si puo' ancora scegliere.
@@ -102,7 +104,7 @@ function elencoScelta(titolo, nota, azioni, resto, posti) {
         type: 'button',
         class: presa ? 'preso' : null,
         'aria-pressed': String(presa),
-        disabled: !presa && (posti <= 0 || (a.costo > 0 && a.costo > resto)),
+        disabled: !presa && (posti <= 0 || a.costo > resto),
         onclick: () => {
           if (presa) {
             bozza.azioni.delete(a.id);
@@ -110,7 +112,7 @@ function elencoScelta(titolo, nota, azioni, resto, posti) {
           } else bozza.azioni.add(a.id);
           mostra();
         },
-      }, h('span', { class: 'chi' }, h('strong', {}, a.nome), h('small', {}, prezzo(a.costo))),
+      }, h('span', { class: 'chi' }, h('strong', {}, a.nome), h('small', {}, `costa ${plurale(a.costo, 'ugo', 'ughi')}`)),
       h('span', { class: a.punti > 0 ? 'costo su' : 'costo giu' }, h('b', {}, segno(a.punti)))));
     })),
   ];
@@ -120,16 +122,19 @@ function vistaScelta() {
   const { budget, dimensione, moltiplicatore } = dati.config;
   const resto = budget - speso();
   const posti = dimensione - bozza.azioni.size;
+  const manca = mancaMalus();
   const jollyOk = moltiplicatore === 1 || bozza.azioni.has(bozza.jolly);
   let stato = posti > 0 ? `Pronta, puoi aggiungerne ancora ${posti}` : 'Pronta da salvare';
   if (!bozza.azioni.size) stato = 'Scegli la prima azione';
   else if (posti < 0) stato = `Togli ${plurale(-posti, 'azione', 'azioni')}`;
   else if (resto < 0) stato = `Hai speso ${plurale(-resto, 'ugo', 'ughi')} di troppo`;
+  else if (manca) stato = posti > 0 ? 'Ti manca un malus' : 'Ti manca un malus: togli un bonus';
   else if (!jollyOk) stato = "Tocca un'azione sul palco per farla jolly";
 
   return [
     h('h2', {}, `Ciao ${dati.io.nome}`),
     h('p', {}, `Cosa farà Ugo alla messa di Natale? Scegli fino a ${plurale(dimensione, 'azione', 'azioni')} con ${plurale(budget, 'ugo', 'ughi')}: se le fa davvero, prendi i loro punti.`),
+    dati.azioni.some((a) => a.punti < 0) && h('p', {}, 'Almeno una deve essere un malus: cerca quello che Ugo non farà.'),
     moltiplicatore > 1 && h('p', {}, `L'azione jolly vale ×${moltiplicatore}, anche se è un malus.`),
     palco(true),
     h('label', { for: 'nome-squadra' }, 'Nome della squadra'),
@@ -138,12 +143,12 @@ function vistaScelta() {
       oninput: (e) => { bozza.nome = e.target.value; },
     }),
     !dati.azioni.length && h('p', { class: 'vuoto' }, 'Le azioni non sono ancora state inserite. Torna più tardi.'),
-    elencoScelta('Bonus', 'Se Ugo li fa, guadagni punti.', dati.azioni.filter((a) => a.punti > 0), resto, posti),
-    elencoScelta('Malus', 'Se Ugo li fa, perdi punti. Se ti danno ughi, puoi spenderli in altri bonus.', dati.azioni.filter((a) => a.punti < 0), resto, posti),
+    elencoScelta('Bonus', 'Se Ugo li fa, guadagni punti.', dati.azioni.filter((a) => a.punti > 0), resto, manca ? posti - 1 : posti),
+    elencoScelta('Malus', 'Prendine almeno uno. Se Ugo lo fa, perdi punti.', dati.azioni.filter((a) => a.punti < 0), resto, posti),
     h('div', { class: 'barra' },
       h('div', {}, h('b', {}, plurale(resto, 'ugo', 'ughi')), h('small', { role: 'status' }, stato)),
       h('button', {
-        class: 'principale', type: 'button', disabled: !bozza.azioni.size || posti < 0 || resto < 0 || !jollyOk, onclick: salva,
+        class: 'principale', type: 'button', disabled: !bozza.azioni.size || posti < 0 || resto < 0 || manca || !jollyOk, onclick: salva,
       }, 'Salva squadra')),
   ].flat();
 }

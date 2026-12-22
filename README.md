@@ -30,8 +30,8 @@ Sito statico per GitHub Pages, con database su Supabase (piano gratuito).
 Dalla pagina admin, in quest'ordine:
 
 1. **Regole**: ughi per squadra, numero massimo di azioni, moltiplicatore del jolly.
-2. **Bonus e malus**: correggi la bozza. Ogni azione ha punti e costo; con un costo
-   negativo regala ughi a chi la sceglie. Si può incollare un elenco, una riga per
+2. **Bonus e malus**: correggi la bozza. Ogni azione ha punti e costo, e ogni
+   squadra deve scegliere almeno un malus. Si può incollare un elenco, una riga per
    azione (`azione ; punti ; costo`).
 3. **Account**: un nome per riga, poi stampa subito i biglietti con le password.
 

@@ -39,12 +39,12 @@ create table if not exists fanta.sessioni (
 );
 
 -- Le azioni che Ugo puo' fare a messa. Punti negativi = malus.
--- Costo negativo = l'azione regala ughi a chi la sceglie.
+-- Ogni squadra deve contenere almeno un malus.
 create table if not exists fanta.azioni (
   id int generated always as identity primary key,
   nome text not null,
   punti int not null check (punti <> 0),
-  costo int not null,
+  costo int not null check (costo >= 0),
   fatta boolean not null default false
 );
 
@@ -86,14 +86,14 @@ select * from (values
   ('Ringrazia il coro', 5, 20),
   ('Nomina il Papa nella predica', 5, 20),
   ('Fa gli auguri ai nonni', 5, 15),
-  ('Tossisce o starnutisce al microfono', -5, -10),
-  ('Perde il segno sul libro', -10, -10),
-  ('Rimprovera chi fa rumore', -10, -10),
-  ('Dice "e concludo" ma va avanti', -10, -15),
-  ('Ha problemi con il microfono', -10, -15),
-  ('Inizia con piu'' di 5 minuti di ritardo', -15, -10),
-  ('Sbaglia il nome di qualcuno', -15, -10),
-  ('Fa una predica oltre i 20 minuti', -15, -15)
+  ('Tossisce o starnutisce al microfono', -5, 15),
+  ('Perde il segno sul libro', -10, 10),
+  ('Rimprovera chi fa rumore', -10, 10),
+  ('Dice "e concludo" ma va avanti', -10, 10),
+  ('Ha problemi con il microfono', -10, 10),
+  ('Inizia con più di 5 minuti di ritardo', -15, 5),
+  ('Sbaglia il nome di qualcuno', -15, 5),
+  ('Fa una predica oltre i 20 minuti', -15, 5)
 ) as bozza (nome, punti, costo)
 where not exists (select 1 from fanta.azioni);
 
@@ -265,6 +265,10 @@ begin
   end if;
   select count(*), sum(costo) into v_trovate, v_costo from fanta.azioni where id = any (v_azioni);
   if v_trovate <> v_quante then raise exception 'Un''azione non esiste piu''. Ricarica la pagina.'; end if;
+  if exists (select 1 from fanta.azioni where punti < 0)
+    and not exists (select 1 from fanta.azioni where punti < 0 and id = any (v_azioni)) then
+    raise exception 'Devi scegliere almeno un malus.';
+  end if;
   if v_costo > c.budget then raise exception 'Hai superato il budget: % su %.', v_costo, c.budget; end if;
   if c.moltiplicatore > 1 and (p_jolly is null or p_jolly <> all (v_azioni)) then
     raise exception 'Scegli il jolly tra le tue azioni.';
@@ -317,6 +321,7 @@ begin
   perform fanta.solo_admin(p_token);
   if trim(coalesce(p_nome, '')) = '' then raise exception 'Il nome e'' obbligatorio.'; end if;
   if coalesce(p_punti, 0) = 0 then raise exception 'I punti devono essere diversi da zero.'; end if;
+  if coalesce(p_costo, -1) < 0 then raise exception 'Il costo non puo'' essere negativo.'; end if;
   if p_id is null then
     insert into fanta.azioni (nome, punti, costo) values (trim(p_nome), p_punti, p_costo);
   else
