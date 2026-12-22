@@ -1,5 +1,8 @@
 # Fanta Ugo
 
+I giocatori comprano con gli "ughi" le azioni che Ugo potrebbe fare alla messa di
+Natale e prendono i punti di quelle che fa davvero.
+
 Sito statico per GitHub Pages, con database su Supabase (piano gratuito).
 
 - `index.html`: accesso, scelta della squadra, classifica finale
@@ -14,7 +17,7 @@ Sito statico per GitHub Pages, con database su Supabase (piano gratuito).
 3. Sempre nell'SQL Editor crea l'admin, con una password tua di almeno 10 caratteri:
 
    ```sql
-   select fanta.imposta_admin('nomeutente', 'la tua password');
+   select fanta.imposta_admin('NOME', 'PASSWORD');
    ```
 
    Lo stesso comando serve a cambiarla. Non salvarla nei file del sito: sono pubblici.
@@ -26,15 +29,16 @@ Sito statico per GitHub Pages, con database su Supabase (piano gratuito).
 
 Dalla pagina admin, in quest'ordine:
 
-1. **Regole**: ughi per squadra, numero di concorrenti, moltiplicatore del capitano.
-2. **Concorrenti**: nome e costo.
-3. **Bonus e malus**: si può incollare tutto l'elenco, una riga per voce (`azione ; punti`).
-4. **Account**: un nome per riga, poi stampa subito i biglietti con le password.
+1. **Regole**: ughi per squadra, numero massimo di azioni, moltiplicatore del jolly.
+2. **Bonus e malus**: correggi la bozza. Ogni azione ha punti e costo; con un costo
+   negativo regala ughi a chi la sceglie. Si può incollare un elenco, una riga per
+   azione (`azione ; punti ; costo`).
+3. **Account**: un nome per riga, poi stampa subito i biglietti con le password.
 
 ## Durante la serata
 
 1. **Squadre chiuse** quando si comincia.
-2. Tocca un concorrente, poi l'azione che ha fatto. Gli errori si tolgono con **Annulla**.
+2. Tocca ogni azione che Ugo fa. Conta una volta sola; toccala di nuovo per toglierla.
 3. Controlla la **Classifica**, che fino a quel momento vedi solo tu.
 4. **Classifica pubblicata**: compare sui telefoni entro circa 20 secondi.
 

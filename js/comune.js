@@ -87,8 +87,8 @@ function moduloAccesso(dopo) {
   bottone);
 }
 
-function tabellaClassifica(classifica, concorrenti, moltiplicatore, mioId) {
-  const perId = new Map(concorrenti.map((c) => [c.id, c]));
+function tabellaClassifica(classifica, azioni, moltiplicatore, mioId) {
+  const perId = new Map(azioni.map((a) => [a.id, a]));
   if (!classifica.length) return h('p', { class: 'vuoto' }, 'Nessuna squadra iscritta.');
   return h('ol', { class: 'classifica' }, classifica.map((r) => h('li', { class: r.utente === mioId ? 'mia' : null },
     h('details', {},
@@ -96,11 +96,14 @@ function tabellaClassifica(classifica, concorrenti, moltiplicatore, mioId) {
         h('span', { class: 'posto' }, r.posizione),
         h('span', { class: 'chi' }, h('strong', {}, r.squadra), h('small', {}, r.giocatore)),
         h('span', { class: 'punti' }, r.punti)),
-      h('ul', { class: 'rosa' }, r.rosa.membri.map((id) => {
-        const c = perId.get(id);
-        const cap = id === r.rosa.capitano;
-        return h('li', {},
-          h('span', {}, c.nome, cap ? h('em', {}, ` capitano ×${moltiplicatore}`) : null),
-          h('b', {}, segno(c.punti * (cap ? moltiplicatore : 1))));
+      h('ul', { class: 'rosa' }, r.scelte.azioni.map((id) => {
+        const a = perId.get(id);
+        const jolly = id === r.scelte.jolly && moltiplicatore > 1;
+        return h('li', { class: a.fatta ? null : 'mancata' },
+          h('span', {}, a.nome, jolly ? h('em', {}, ` jolly ×${moltiplicatore}`) : null),
+          h('b', {}, a.fatta ? segno(a.punti * (jolly ? moltiplicatore : 1)) : 'non fatta'));
       }))))));
 }
+
+// "costa 20 ughi" per chi si paga, "ti dà 10 ughi" per chi regala ughi.
+const prezzo = (costo) => (costo < 0 ? `ti dà ${plurale(-costo, 'ugo', 'ughi')}` : `costa ${plurale(costo, 'ugo', 'ughi')}`);

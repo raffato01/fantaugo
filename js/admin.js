@@ -8,7 +8,6 @@ const FASI = {
 };
 let dati = null;
 let scheda = 'Serata';
-let scelto = null;      // concorrente a cui si stanno dando punti
 let credenziali = [];   // password appena create, tenute solo in memoria
 
 function gestisci(err) {
@@ -58,8 +57,7 @@ function mostra() {
   }
   const viste = {
     Serata: vistaSerata,
-    Concorrenti: vistaConcorrenti,
-    'Bonus e malus': vistaBonus,
+    'Bonus e malus': vistaAzioni,
     Account: vistaAccount,
     Classifica: vistaClassifica,
     Regole: vistaRegole,
@@ -80,8 +78,21 @@ const numero = (testo) => {
 
 // ---------------------------------------------------------------- Serata
 
+function segnaAzioni(titolo, azioni) {
+  if (!azioni.length) return null;
+  return [
+    h('h3', {}, titolo),
+    h('div', { class: 'azioni' }, azioni.map((a) => h('button', {
+      type: 'button',
+      class: a.punti > 0 ? 'su' : 'giu',
+      'aria-pressed': String(a.fatta),
+      onclick: () => fai('admin_segna', { p_id: a.id, p_fatta: !a.fatta }, a.fatta ? `Tolta: ${a.nome}` : `Fatta: ${a.nome}`),
+    }, h('span', {}, a.fatta ? '✓ ' : '', a.nome), h('b', {}, segno(a.punti))))),
+  ];
+}
+
 function vistaSerata() {
-  const c = dati.concorrenti.find((x) => x.id === scelto);
+  const fatte = dati.azioni.filter((a) => a.fatta).length;
   return [
     h('div', { class: 'fasi' }, Object.entries(FASI).map(([id, f]) => h('button', {
       type: 'button',
@@ -90,41 +101,25 @@ function vistaSerata() {
         if (id !== dati.config.fase && confirm(f.conferma)) fai('admin_fase', { p_fase: id }, f.nome);
       },
     }, f.nome))),
-    h('h2', {}, 'Assegna i punti'),
-    dati.concorrenti.length
-      ? h('div', { class: 'pillole' }, [...dati.concorrenti].sort((a, b) => a.nome.localeCompare(b.nome)).map((x) => h('button', {
-        type: 'button',
-        'aria-pressed': String(x.id === scelto),
-        onclick: () => { scelto = x.id; mostra(); },
-      }, x.nome, h('b', {}, segno(x.punti)))))
-      : h('p', { class: 'vuoto' }, 'Aggiungi prima i concorrenti.'),
-    c && h('h3', {}, `Cosa ha fatto ${c.nome}?`),
-    c && !dati.bonus.length && h('p', { class: 'vuoto' }, 'Aggiungi prima bonus e malus.'),
-    c && h('div', { class: 'azioni' }, dati.bonus.map((b) => h('button', {
-      type: 'button',
-      class: b.punti > 0 ? 'su' : 'giu',
-      onclick: () => fai('admin_assegna', { p_concorrente: c.id, p_bonus: b.id }, `${c.nome}: ${b.nome} ${segno(b.punti)}`),
-    }, h('span', {}, b.nome), h('b', {}, segno(b.punti))))),
-    h('h3', {}, 'Ultime assegnazioni'),
-    dati.assegnazioni.length
-      ? h('ul', { class: 'righe' }, dati.assegnazioni.map((a) => h('li', {},
-        h('span', {}, h('strong', {}, a.concorrente), ` ${a.bonus}`),
-        h('b', {}, segno(a.punti)),
-        h('button', { type: 'button', onclick: () => fai('admin_annulla', { p_id: a.id }, 'Assegnazione annullata') }, 'Annulla'))))
-      : h('p', { class: 'vuoto' }, 'Ancora nessun punto assegnato.'),
-    dati.assegnazioni.length > 0 && h('button', {
+    h('h2', {}, 'Cosa ha fatto Ugo?'),
+    dati.azioni.length
+      ? h('p', { class: 'nota' }, `Tocca un'azione quando la fa. Toccala di nuovo per toglierla. Segnate: ${fatte} su ${dati.azioni.length}.`)
+      : h('p', { class: 'vuoto' }, 'Aggiungi prima le azioni in Bonus e malus.'),
+    segnaAzioni('Bonus', dati.azioni.filter((a) => a.punti > 0)),
+    segnaAzioni('Malus', dati.azioni.filter((a) => a.punti < 0)),
+    fatte > 0 && h('p', {}, h('button', {
       type: 'button',
       class: 'pericolo',
       onclick: () => {
-        if (confirm('Cancellare TUTTI i punti assegnati? Non si può annullare.')) fai('admin_azzera_punti', {}, 'Punti azzerati');
+        if (confirm('Togliere il segno a TUTTE le azioni?')) fai('admin_azzera_punti', {}, 'Azioni azzerate');
       },
-    }, 'Azzera tutti i punti'),
-  ];
+    }, 'Azzera tutte le azioni')),
+  ].flat();
 }
 
-// ---------------------------------------------------- Concorrenti e bonus
+// --------------------------------------------------------- Bonus e malus
 
-// Riquadro per incollare piu' righe "nome ; numero". Le righe non riuscite
+// Riquadro per incollare piu' righe "azione ; punti ; costo". Le righe non riuscite
 // restano nel riquadro, da correggere.
 function incolla(id, etichetta, esempio, salva) {
   const area = h('textarea', { id, rows: 6, placeholder: esempio });
@@ -136,10 +131,10 @@ function incolla(id, etichetta, esempio, salva) {
     const scartate = [];
     try {
       for (const riga of righe) {
-        const m = riga.match(/^(.*?)\s*[;\t]\s*([+\-−]?\d+)$/);
+        const m = riga.match(/^(.*?)\s*[;\t]\s*([+\-−]?\d+)\s*[;\t]\s*([+\-−]?\d+)$/);
         try {
           if (!m) throw new Error('formato');
-          await salva(m[1].trim(), numero(m[2]));
+          await salva(m[1].trim(), numero(m[2]), numero(m[3]));
         } catch (err) {
           if (err.sessione) throw err;
           scartate.push(riga);
@@ -160,79 +155,56 @@ function incolla(id, etichetta, esempio, salva) {
     }
   };
   return h('details', { class: 'regole' }, h('summary', {}, etichetta),
-    h('label', { for: id }, 'Una riga per voce: nome, punto e virgola, numero'), area,
+    h('label', { for: id }, 'Una riga per azione, con i punti e virgola: azione ; punti ; costo'), area,
     h('button', { type: 'button', class: 'principale', onclick: aggiungi }, 'Aggiungi tutte'));
 }
 
-function bottoniRiga(esiste, domanda, elimina) {
-  return [
-    h('button', {}, esiste ? 'Salva' : 'Aggiungi'),
-    esiste && h('button', { type: 'button', class: 'pericolo', onclick: () => { if (confirm(domanda)) elimina(); } }, 'Elimina'),
-  ];
-}
-
-function rigaConcorrente(c) {
-  const nome = h('input', { value: c?.nome || '', placeholder: 'Nome', 'aria-label': 'Nome', required: true });
-  const descr = h('input', { value: c?.descrizione || '', placeholder: 'Descrizione (facoltativa)', 'aria-label': 'Descrizione' });
-  const costo = h('input', { value: c ? String(c.costo) : '', placeholder: 'Costo', 'aria-label': 'Costo in ughi', inputmode: 'numeric', class: 'corto', required: true });
+function rigaAzione(a) {
+  const nome = h('input', { value: a?.nome || '', placeholder: 'Azione', 'aria-label': 'Azione', required: true });
+  const punti = h('input', { value: a ? segno(a.punti) : '', placeholder: 'Punti', 'aria-label': 'Punti', class: 'corto', required: true });
+  const costo = h('input', { value: a ? String(a.costo) : '', placeholder: 'Costo', 'aria-label': 'Costo in ughi', class: 'corto', required: true });
   return h('form', {
     class: 'riga-modulo',
     onsubmit: (e) => {
       e.preventDefault();
-      const n = numero(costo.value);
-      if (!(n >= 0)) avviso('Il costo deve essere un numero intero.', true);
-      else fai('admin_salva_concorrente', { p_id: c?.id ?? null, p_nome: nome.value, p_descrizione: descr.value, p_costo: n }, 'Concorrente salvato');
+      const [p, c] = [numero(punti.value), numero(costo.value)];
+      if (!p || Number.isNaN(c)) avviso('Scrivi punti e costo come numeri interi, per esempio +10 e 20.', true);
+      else fai('admin_salva_azione', { p_id: a?.id ?? null, p_nome: nome.value, p_punti: p, p_costo: c }, 'Azione salvata');
     },
-  }, nome, descr, costo, bottoniRiga(!!c, `Eliminare ${c?.nome}? Sparisce anche dalle squadre che lo hanno scelto, con i suoi punti.`,
-    () => fai('admin_elimina_concorrente', { p_id: c.id }, 'Concorrente eliminato')));
-}
-
-function vistaConcorrenti() {
-  return [
-    h('h2', {}, 'Concorrenti'),
-    dati.utenti.some((u) => u.squadra)
-      && h('p', { class: 'nota' }, 'Ci sono già squadre salvate. Se cambi i costi, controlla in Account quelle da rifare.'),
-    rigaConcorrente(null),
-    incolla('molti-concorrenti', 'Aggiungi molti concorrenti insieme', 'Marco ; 20\nGiulia ; 35',
-      (nome, costo) => conToken('admin_salva_concorrente', { p_id: null, p_nome: nome, p_descrizione: '', p_costo: costo })),
-    h('div', {}, dati.concorrenti.map(rigaConcorrente)),
-  ];
-}
-
-function rigaBonus(b) {
-  const nome = h('input', { value: b?.nome || '', placeholder: 'Azione', 'aria-label': 'Azione', required: true });
-  const punti = h('input', { value: b ? segno(b.punti) : '', placeholder: 'Punti', 'aria-label': 'Punti', class: 'corto', required: true });
-  return h('form', {
-    class: 'riga-modulo',
-    onsubmit: (e) => {
-      e.preventDefault();
-      const n = numero(punti.value);
-      if (!n) avviso('Scrivi i punti come +10 o -5.', true);
-      else fai('admin_salva_bonus', { p_id: b?.id ?? null, p_nome: nome.value, p_punti: n }, 'Azione salvata');
+  }, nome, punti, costo, h('button', {}, a ? 'Salva' : 'Aggiungi'),
+  a && h('button', {
+    type: 'button',
+    class: 'pericolo',
+    onclick: () => {
+      if (confirm(`Eliminare "${a.nome}"? Sparisce anche dalle squadre che l'hanno scelta.`)) fai('admin_elimina_azione', { p_id: a.id }, 'Azione eliminata');
     },
-  }, nome, punti, bottoniRiga(!!b, `Eliminare "${b?.nome}"? Si perdono anche i punti già assegnati con questa azione.`,
-    () => fai('admin_elimina_bonus', { p_id: b.id }, 'Azione eliminata')));
+  }, 'Elimina'));
 }
 
-function vistaBonus() {
+function vistaAzioni() {
+  const gruppo = (titolo, azioni) => azioni.length > 0 && [h('h3', {}, titolo), h('div', {}, azioni.map(rigaAzione))];
   return [
     h('h2', {}, 'Bonus e malus'),
-    h('p', { class: 'nota' }, 'Punti positivi per i bonus, negativi per i malus. Se cambi i punti di un\'azione, si aggiornano anche quelli già assegnati.'),
-    rigaBonus(null),
-    incolla('molti-bonus', 'Incolla tutto l\'elenco insieme', 'Fa cantare il pubblico ; 10\nDimentica le parole ; -5',
-      (nome, punti) => conToken('admin_salva_bonus', { p_id: null, p_nome: nome, p_punti: punti })),
-    h('div', {}, dati.bonus.map(rigaBonus)),
-  ];
+    h('p', { class: 'nota' }, 'Per ogni azione: punti, poi costo in ughi. Punti negativi per i malus. Con un costo negativo l\'azione regala ughi a chi la sceglie.'),
+    dati.utenti.some((u) => u.squadra)
+      && h('p', { class: 'nota' }, 'Ci sono già squadre salvate. Se cambi i costi, controlla in Account quelle da rifare.'),
+    rigaAzione(null),
+    incolla('molte-azioni', 'Incolla molte azioni insieme', 'Saluta gli scout ; 10 ; 25\nPerde il segno sul libro ; -10 ; -10',
+      (nome, punti, costo) => conToken('admin_salva_azione', { p_id: null, p_nome: nome, p_punti: punti, p_costo: costo })),
+    gruppo('Bonus', dati.azioni.filter((a) => a.punti > 0)),
+    gruppo('Malus', dati.azioni.filter((a) => a.punti < 0)),
+  ].flat();
 }
 
 // --------------------------------------------------------------- Account
 
 function problema(u) {
   if (!u.squadra) return 'Squadra da fare';
-  const costi = new Map(dati.concorrenti.map((c) => [c.id, c.costo]));
-  const { membri, capitano } = u.squadra;
-  const spesa = membri.reduce((s, id) => s + costi.get(id), 0);
-  const valida = membri.length === dati.config.dimensione && spesa <= dati.config.budget && capitano !== null;
+  const costi = new Map(dati.azioni.map((a) => [a.id, a.costo]));
+  const { azioni, jolly } = u.squadra;
+  const { budget, dimensione, moltiplicatore } = dati.config;
+  const spesa = azioni.reduce((s, id) => s + costi.get(id), 0);
+  const valida = azioni.length > 0 && azioni.length <= dimensione && spesa <= budget && (jolly !== null || moltiplicatore === 1);
   return valida ? null : 'Squadra da rifare';
 }
 
@@ -320,7 +292,7 @@ function vistaClassifica() {
     h('p', { class: 'nota' }, dati.config.fase === 'pubblicata'
       ? 'I giocatori la stanno vedendo.'
       : 'La vedi solo tu. Per mostrarla ai giocatori, pubblicala dalla scheda Serata.'),
-    tabellaClassifica(dati.classifica, dati.concorrenti, dati.config.moltiplicatore, null),
+    tabellaClassifica(dati.classifica, dati.azioni, dati.config.moltiplicatore, null),
   ];
 }
 
@@ -341,8 +313,8 @@ function vistaRegole() {
       },
     },
     h('label', { for: 'budget' }, 'Ughi a disposizione di ogni squadra'), budget,
-    h('label', { for: 'dim' }, 'Concorrenti per squadra (da 1 a 20)'), dim,
-    h('label', { for: 'molt' }, 'Moltiplicatore del capitano (da 1 a 5)'), molt,
+    h('label', { for: 'dim' }, 'Azioni che si possono scegliere al massimo (da 1 a 20)'), dim,
+    h('label', { for: 'molt' }, 'Moltiplicatore del jolly (da 1 a 5, 1 = niente jolly)'), molt,
     h('button', { class: 'principale' }, 'Salva regole')),
     h('p', { class: 'nota' }, 'Decidile prima di distribuire gli account: se le cambi dopo, alcune squadre potrebbero essere da rifare.'),
   ];

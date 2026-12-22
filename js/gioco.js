@@ -14,11 +14,10 @@ async function esci() {
 
 async function carica() {
   dati = await conToken('stato');
-  const ids = new Set(dati.concorrenti.map((c) => c.id));
   bozza = {
     nome: dati.squadra?.nome || '',
-    membri: new Set((dati.squadra?.membri || []).filter((id) => ids.has(id))),
-    capitano: dati.squadra?.capitano ?? null,
+    azioni: new Set(dati.squadra?.azioni || []),
+    jolly: dati.squadra?.jolly ?? null,
   };
   mostra();
 }
@@ -36,7 +35,7 @@ function mostra() {
   document.getElementById('esci').hidden = !dati;
   if (!dati) {
     pagina.replaceChildren(
-      h('p', { class: 'invito' }, 'Componi la tua squadra, scegli il capitano e aspetta la fine della serata.'),
+      h('p', { class: 'invito' }, 'Scommetti su cosa farà Ugo alla messa di Natale: compra le azioni e aspetta la classifica.'),
       moduloAccesso(async (r) => {
         if (r.admin) location.href = 'admin.html';
         else await carica();
@@ -47,36 +46,30 @@ function mostra() {
   pagina.replaceChildren(...viste[dati.config.fase]().flat().filter(Boolean));
 }
 
-const scelti = () => dati.concorrenti.filter((c) => bozza.membri.has(c.id));
-const speso = () => scelti().reduce((s, c) => s + c.costo, 0);
+const scelte = () => dati.azioni.filter((a) => bozza.azioni.has(a.id));
+const speso = () => scelte().reduce((s, a) => s + a.costo, 0);
 
-// Il palco: un riflettore per ogni posto in squadra, acceso quando e' occupato.
+// Il palco: un riflettore per ogni azione che si puo' ancora scegliere.
 function palco(modificabile) {
-  const posti = scelti();
-  const vuoti = Math.max(0, dati.config.dimensione - posti.length);
+  const prese = scelte();
+  const conJolly = dati.config.moltiplicatore > 1;
+  const vuoti = modificabile ? Math.max(0, dati.config.dimensione - prese.length) : 0;
   return h('div', { class: 'palco' },
-    posti.map((c) => {
-      const cap = c.id === bozza.capitano;
-      const classe = cap ? 'posto-palco acceso capitano' : 'posto-palco acceso';
-      const dentro = [h('span', { class: 'faro' }, cap ? 'C' : ''), h('span', { class: 'nome' }, c.nome)];
-      if (!modificabile) return h('div', { class: classe }, dentro);
+    prese.map((a) => {
+      const jolly = conJolly && a.id === bozza.jolly;
+      const classe = jolly ? 'posto-palco acceso jolly' : 'posto-palco acceso';
+      const dentro = [h('span', { class: 'faro' }, jolly ? 'J' : ''), h('span', { class: 'nome' }, a.nome)];
+      if (!modificabile || !conJolly) return h('div', { class: classe }, dentro);
       return h('button', {
         class: classe,
         type: 'button',
-        'aria-pressed': String(cap),
-        'aria-label': `${c.nome}: ${cap ? 'capitano' : 'nomina capitano'}`,
-        onclick: () => { bozza.capitano = c.id; mostra(); },
+        'aria-pressed': String(jolly),
+        'aria-label': `${a.nome}: ${jolly ? 'jolly' : 'scegli come jolly'}`,
+        onclick: () => { bozza.jolly = a.id; mostra(); },
       }, dentro);
     }),
     Array.from({ length: vuoti }, () => h('div', { class: 'posto-palco' },
       h('span', { class: 'faro' }), h('span', { class: 'nome' }, 'libero'))));
-}
-
-function elencoBonus() {
-  if (!dati.bonus.length) return null;
-  return h('details', { class: 'regole' }, h('summary', {}, 'Bonus e malus'),
-    h('ul', { class: 'lista-bonus' }, dati.bonus.map((b) => h('li', {}, h('span', {}, b.nome),
-      h('b', { class: b.punti > 0 ? 'su' : 'giu' }, segno(b.punti))))));
 }
 
 async function salva(e) {
@@ -89,7 +82,7 @@ async function salva(e) {
   bottone.disabled = true;
   try {
     dati.squadra = await conToken('salva_squadra', {
-      p_nome: bozza.nome, p_membri: [...bozza.membri], p_capitano: bozza.capitano,
+      p_nome: bozza.nome, p_azioni: [...bozza.azioni], p_jolly: bozza.jolly,
     });
     avviso('Squadra salvata. Puoi cambiarla finché le iscrizioni sono aperte.');
   } catch (err) {
@@ -98,79 +91,85 @@ async function salva(e) {
   bottone.disabled = false;
 }
 
+function elencoScelta(titolo, nota, azioni, resto, posti) {
+  if (!azioni.length) return null;
+  return [
+    h('h3', {}, titolo),
+    h('p', { class: 'nota' }, nota),
+    h('ul', { class: 'azioni-scelta' }, azioni.map((a) => {
+      const presa = bozza.azioni.has(a.id);
+      return h('li', {}, h('button', {
+        type: 'button',
+        class: presa ? 'preso' : null,
+        'aria-pressed': String(presa),
+        disabled: !presa && (posti <= 0 || (a.costo > 0 && a.costo > resto)),
+        onclick: () => {
+          if (presa) {
+            bozza.azioni.delete(a.id);
+            if (bozza.jolly === a.id) bozza.jolly = null;
+          } else bozza.azioni.add(a.id);
+          mostra();
+        },
+      }, h('span', { class: 'chi' }, h('strong', {}, a.nome), h('small', {}, prezzo(a.costo))),
+      h('span', { class: a.punti > 0 ? 'costo su' : 'costo giu' }, h('b', {}, segno(a.punti)))));
+    })),
+  ];
+}
+
 function vistaScelta() {
   const { budget, dimensione, moltiplicatore } = dati.config;
   const resto = budget - speso();
-  const mancano = dimensione - bozza.membri.size;
-  const capOk = bozza.membri.has(bozza.capitano);
-  let stato = 'Pronta da salvare';
-  if (mancano > 0) stato = `Scegli ancora ${plurale(mancano, 'concorrente', 'concorrenti')}`;
-  else if (mancano < 0) stato = `Togli ${plurale(-mancano, 'concorrente', 'concorrenti')}`;
+  const posti = dimensione - bozza.azioni.size;
+  const jollyOk = moltiplicatore === 1 || bozza.azioni.has(bozza.jolly);
+  let stato = posti > 0 ? `Pronta, puoi aggiungerne ancora ${posti}` : 'Pronta da salvare';
+  if (!bozza.azioni.size) stato = 'Scegli la prima azione';
+  else if (posti < 0) stato = `Togli ${plurale(-posti, 'azione', 'azioni')}`;
   else if (resto < 0) stato = `Hai speso ${plurale(-resto, 'ugo', 'ughi')} di troppo`;
-  else if (!capOk) stato = 'Tocca un nome sul palco per farlo capitano';
+  else if (!jollyOk) stato = "Tocca un'azione sul palco per farla jolly";
 
   return [
     h('h2', {}, `Ciao ${dati.io.nome}`),
-    h('p', {}, `Scegli ${plurale(dimensione, 'concorrente', 'concorrenti')} con ${plurale(budget, 'ugo', 'ughi')}. I punti del capitano valgono ×${moltiplicatore}, anche i malus.`),
+    h('p', {}, `Cosa farà Ugo alla messa di Natale? Scegli fino a ${plurale(dimensione, 'azione', 'azioni')} con ${plurale(budget, 'ugo', 'ughi')}: se le fa davvero, prendi i loro punti.`),
+    moltiplicatore > 1 && h('p', {}, `L'azione jolly vale ×${moltiplicatore}, anche se è un malus.`),
     palco(true),
     h('label', { for: 'nome-squadra' }, 'Nome della squadra'),
     h('input', {
       id: 'nome-squadra', maxlength: 40, value: bozza.nome, placeholder: 'Es. Gli Ughi Volanti',
       oninput: (e) => { bozza.nome = e.target.value; },
     }),
-    h('h3', {}, 'Concorrenti'),
-    dati.concorrenti.length
-      ? h('ul', { class: 'concorrenti' }, dati.concorrenti.map((c) => {
-        const preso = bozza.membri.has(c.id);
-        return h('li', {}, h('button', {
-          type: 'button',
-          class: preso ? 'preso' : null,
-          'aria-pressed': String(preso),
-          disabled: !preso && (mancano <= 0 || c.costo > resto),
-          onclick: () => {
-            if (preso) {
-              bozza.membri.delete(c.id);
-              if (bozza.capitano === c.id) bozza.capitano = null;
-            } else bozza.membri.add(c.id);
-            mostra();
-          },
-        }, h('span', { class: 'chi' }, h('strong', {}, c.nome), c.descrizione ? h('small', {}, c.descrizione) : null),
-        h('span', { class: 'costo' }, c.costo)));
-      }))
-      : h('p', { class: 'vuoto' }, 'I concorrenti non sono ancora stati inseriti. Torna più tardi.'),
-    elencoBonus(),
+    !dati.azioni.length && h('p', { class: 'vuoto' }, 'Le azioni non sono ancora state inserite. Torna più tardi.'),
+    elencoScelta('Bonus', 'Se Ugo li fa, guadagni punti.', dati.azioni.filter((a) => a.punti > 0), resto, posti),
+    elencoScelta('Malus', 'Se Ugo li fa, perdi punti. Se ti danno ughi, puoi spenderli in altri bonus.', dati.azioni.filter((a) => a.punti < 0), resto, posti),
     h('div', { class: 'barra' },
       h('div', {}, h('b', {}, plurale(resto, 'ugo', 'ughi')), h('small', { role: 'status' }, stato)),
       h('button', {
-        class: 'principale', type: 'button', disabled: mancano !== 0 || resto < 0 || !capOk, onclick: salva,
+        class: 'principale', type: 'button', disabled: !bozza.azioni.size || posti < 0 || resto < 0 || !jollyOk, onclick: salva,
       }, 'Salva squadra')),
-  ];
+  ].flat();
 }
 
 function vistaAttesa() {
   return [
     h('h2', {}, 'Le squadre sono chiuse'),
-    h('p', {}, 'Goditi la serata: la classifica compare qui quando viene pubblicata.'),
+    h('p', {}, 'Tieni d\'occhio Ugo: la classifica compare qui quando viene pubblicata.'),
     dati.squadra
       ? [h('h3', {}, dati.squadra.nome), palco(false)]
       : h('p', { class: 'vuoto' }, 'Non hai salvato una squadra in tempo.'),
-    elencoBonus(),
   ];
 }
 
 function vistaFinale() {
   const mia = dati.classifica.find((r) => r.utente === dati.io.id);
-  const ordinati = [...dati.concorrenti].sort((a, b) => b.punti - a.punti);
+  const fatte = dati.azioni.filter((a) => a.fatta);
   return [
     h('h2', {}, 'Classifica finale'),
     mia && h('p', { class: 'mio-posto' }, h('b', {}, `${mia.posizione}º`), ` posto con ${plurale(mia.punti, 'punto', 'punti')}`),
-    tabellaClassifica(dati.classifica, dati.concorrenti, dati.config.moltiplicatore, dati.io.id),
-    h('h3', {}, 'Punti dei concorrenti'),
-    h('ol', { class: 'classifica' }, ordinati.map((c) => h('li', {}, h('details', {},
-      h('summary', {}, h('span', { class: 'chi' }, h('strong', {}, c.nome)), h('span', { class: 'punti' }, segno(c.punti))),
-      h('ul', { class: 'rosa' }, c.azioni.length
-        ? c.azioni.map((a) => h('li', {}, h('span', {}, a.nome), h('b', {}, segno(a.punti))))
-        : h('li', {}, 'Nessun bonus o malus')))))),
+    tabellaClassifica(dati.classifica, dati.azioni, dati.config.moltiplicatore, dati.io.id),
+    h('h3', {}, 'Cosa ha fatto Ugo'),
+    fatte.length
+      ? h('ul', { class: 'rosa' }, fatte.map((a) => h('li', {}, h('span', {}, a.nome),
+        h('b', { class: a.punti > 0 ? 'su' : 'giu' }, segno(a.punti)))))
+      : h('p', { class: 'vuoto' }, 'Nessuna delle azioni in elenco.'),
   ];
 }
 

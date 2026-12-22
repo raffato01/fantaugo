@@ -38,47 +38,64 @@ create table if not exists fanta.sessioni (
   scade timestamptz not null
 );
 
-create table if not exists fanta.concorrenti (
+-- Le azioni che Ugo puo' fare a messa. Punti negativi = malus.
+-- Costo negativo = l'azione regala ughi a chi la sceglie.
+create table if not exists fanta.azioni (
   id int generated always as identity primary key,
   nome text not null,
-  descrizione text not null default '',
-  costo int not null check (costo >= 0)
-);
-
-create table if not exists fanta.bonus (
-  id int generated always as identity primary key,
-  nome text not null,
-  punti int not null check (punti <> 0)
-);
-
-create table if not exists fanta.assegnazioni (
-  id int generated always as identity primary key,
-  concorrente_id int not null references fanta.concorrenti on delete cascade,
-  bonus_id int not null references fanta.bonus on delete cascade,
-  creato timestamptz not null default now()
+  punti int not null check (punti <> 0),
+  costo int not null,
+  fatta boolean not null default false
 );
 
 create table if not exists fanta.squadre (
   utente_id int primary key references fanta.utenti on delete cascade,
   nome text not null,
-  capitano_id int references fanta.concorrenti on delete set null,
+  jolly_id int references fanta.azioni on delete set null,
   aggiornata timestamptz not null default now()
 );
 
-create table if not exists fanta.membri (
+create table if not exists fanta.scelte (
   utente_id int not null references fanta.squadre on delete cascade,
-  concorrente_id int not null references fanta.concorrenti on delete cascade,
-  primary key (utente_id, concorrente_id)
+  azione_id int not null references fanta.azioni on delete cascade,
+  primary key (utente_id, azione_id)
 );
 
 alter table fanta.config enable row level security;
 alter table fanta.utenti enable row level security;
 alter table fanta.sessioni enable row level security;
-alter table fanta.concorrenti enable row level security;
-alter table fanta.bonus enable row level security;
-alter table fanta.assegnazioni enable row level security;
+alter table fanta.azioni enable row level security;
 alter table fanta.squadre enable row level security;
-alter table fanta.membri enable row level security;
+alter table fanta.scelte enable row level security;
+
+-- Bozza di partenza, da correggere nella pagina admin.
+insert into fanta.azioni (nome, punti, costo)
+select * from (values
+  ('Indossa un fazzolettone scout', 40, 15),
+  ('Augura buon Natale in un''altra lingua', 25, 15),
+  ('Fa una predica sotto i 10 minuti', 25, 20),
+  ('Cita una canzone o un film nella predica', 20, 20),
+  ('Fa una battuta che fa ridere la chiesa', 15, 30),
+  ('Canta da solo al microfono', 15, 30),
+  ('Fa domande ai bambini durante la predica', 15, 30),
+  ('Racconta un ricordo di quando era piccolo', 15, 25),
+  ('Scende tra i banchi durante la predica', 15, 20),
+  ('Invita tutti a panettone o cioccolata dopo messa', 15, 20),
+  ('Saluta gli scout', 10, 25),
+  ('Fa partire un applauso', 10, 25),
+  ('Ringrazia il coro', 5, 20),
+  ('Nomina il Papa nella predica', 5, 20),
+  ('Fa gli auguri ai nonni', 5, 15),
+  ('Tossisce o starnutisce al microfono', -5, -10),
+  ('Perde il segno sul libro', -10, -10),
+  ('Rimprovera chi fa rumore', -10, -10),
+  ('Dice "e concludo" ma va avanti', -10, -15),
+  ('Ha problemi con il microfono', -10, -15),
+  ('Inizia con piu'' di 5 minuti di ritardo', -15, -10),
+  ('Sbaglia il nome di qualcuno', -15, -10),
+  ('Fa una predica oltre i 20 minuti', -15, -15)
+) as bozza (nome, punti, costo)
+where not exists (select 1 from fanta.azioni);
 
 -- ------------------------------------------------------ funzioni interne
 
@@ -118,34 +135,25 @@ begin
   if not u.is_admin then raise exception 'Serve un account admin.'; end if;
 end $$;
 
-create or replace function fanta.punti_concorrente(p_id int) returns int
-language sql stable set search_path = '' as $$
-  select coalesce(sum(b.punti), 0)::int
-  from fanta.assegnazioni a join fanta.bonus b on b.id = a.bonus_id
-  where a.concorrente_id = p_id
-$$;
-
 create or replace function fanta.squadra(p_utente int) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
-    'nome', s.nome, 'capitano', s.capitano_id,
-    'membri', coalesce((select jsonb_agg(m.concorrente_id order by m.concorrente_id)
-                        from fanta.membri m where m.utente_id = s.utente_id), '[]'))
+    'nome', s.nome, 'jolly', s.jolly_id,
+    'azioni', coalesce((select jsonb_agg(x.azione_id order by x.azione_id)
+                        from fanta.scelte x where x.utente_id = s.utente_id), '[]'))
   from fanta.squadre s where s.utente_id = p_utente
 $$;
 
 create or replace function fanta.classifica() returns jsonb
 language sql stable set search_path = '' as $$
-  with p as (
-    select c.id, fanta.punti_concorrente(c.id) as punti from fanta.concorrenti c
-  ), t as (
+  with t as (
     select s.utente_id, s.nome as squadra, u.nome as giocatore,
-      coalesce(sum(p.punti * case when p.id = s.capitano_id
+      coalesce(sum(a.punti * case when a.id = s.jolly_id
         then (select moltiplicatore from fanta.config) else 1 end), 0)::int as punti
     from fanta.squadre s
     join fanta.utenti u on u.id = s.utente_id
-    left join fanta.membri m on m.utente_id = s.utente_id
-    left join p on p.id = m.concorrente_id
+    left join fanta.scelte x on x.utente_id = s.utente_id
+    left join fanta.azioni a on a.id = x.azione_id and a.fatta
     group by s.utente_id, s.nome, u.nome
   ), r as (
     select *, rank() over (order by punti desc) as posizione from t
@@ -153,28 +161,17 @@ language sql stable set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'posizione', posizione, 'utente', utente_id, 'squadra', squadra,
     'giocatore', giocatore, 'punti', punti,
-    'rosa', fanta.squadra(utente_id)) order by posizione, squadra), '[]')
+    'scelte', fanta.squadra(utente_id)) order by posizione, squadra), '[]')
   from r
 $$;
 
-create or replace function fanta.elenco_concorrenti(con_punti boolean) returns jsonb
+create or replace function fanta.elenco_azioni(con_esito boolean) returns jsonb
 language sql stable set search_path = '' as $$
   select coalesce(jsonb_agg(
-    jsonb_build_object('id', c.id, 'nome', c.nome, 'descrizione', c.descrizione, 'costo', c.costo)
-    || case when con_punti then jsonb_build_object(
-      'punti', fanta.punti_concorrente(c.id),
-      'azioni', coalesce((select jsonb_agg(jsonb_build_object('nome', b.nome, 'punti', b.punti) order by a.id)
-        from fanta.assegnazioni a join fanta.bonus b on b.id = a.bonus_id
-        where a.concorrente_id = c.id), '[]'))
-      else '{}' end
-    order by c.costo desc, c.nome), '[]')
-  from fanta.concorrenti c
-$$;
-
-create or replace function fanta.elenco_bonus() returns jsonb
-language sql stable set search_path = '' as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'punti', punti)
-    order by punti desc, nome), '[]') from fanta.bonus
+    jsonb_build_object('id', id, 'nome', nome, 'punti', punti, 'costo', costo)
+    || case when con_esito then jsonb_build_object('fatta', fatta) else '{}' end
+    order by punti desc, nome), '[]')
+  from fanta.azioni
 $$;
 
 create or replace function fanta.config_json() returns jsonb
@@ -240,20 +237,20 @@ begin
   return jsonb_build_object(
     'io', jsonb_build_object('id', u.id, 'nome', u.nome, 'admin', u.is_admin),
     'config', fanta.config_json(),
-    'concorrenti', fanta.elenco_concorrenti(v_pub),
-    'bonus', fanta.elenco_bonus(),
+    'azioni', fanta.elenco_azioni(v_pub),
     'squadra', fanta.squadra(u.id),
     'classifica', case when v_pub then fanta.classifica() end);
 end $$;
 
 create or replace function public.salva_squadra(
-  p_token text, p_nome text, p_membri int[], p_capitano int) returns jsonb
+  p_token text, p_nome text, p_azioni int[], p_jolly int) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   u fanta.utenti := fanta.chi(p_token);
   c fanta.config;
-  v_membri int[];
-  v_trovati int;
+  v_azioni int[];
+  v_quante int;
+  v_trovate int;
   v_costo int;
 begin
   select * into c from fanta.config for share;
@@ -261,21 +258,23 @@ begin
   if length(trim(coalesce(p_nome, ''))) not between 1 and 40 then
     raise exception 'Il nome della squadra deve avere da 1 a 40 caratteri.';
   end if;
-  select array_agg(distinct x) into v_membri from unnest(p_membri) x where x is not null;
-  if coalesce(cardinality(v_membri), 0) <> c.dimensione then
-    raise exception 'Devi scegliere esattamente % concorrenti.', c.dimensione;
+  select array_agg(distinct x) into v_azioni from unnest(p_azioni) x where x is not null;
+  v_quante := coalesce(cardinality(v_azioni), 0);
+  if v_quante not between 1 and c.dimensione then
+    raise exception 'Devi scegliere da 1 a % azioni.', c.dimensione;
   end if;
-  select count(*), sum(costo) into v_trovati, v_costo from fanta.concorrenti where id = any (v_membri);
-  if v_trovati <> c.dimensione then raise exception 'Un concorrente non esiste piu''. Ricarica la pagina.'; end if;
+  select count(*), sum(costo) into v_trovate, v_costo from fanta.azioni where id = any (v_azioni);
+  if v_trovate <> v_quante then raise exception 'Un''azione non esiste piu''. Ricarica la pagina.'; end if;
   if v_costo > c.budget then raise exception 'Hai superato il budget: % su %.', v_costo, c.budget; end if;
-  if p_capitano is null or p_capitano <> all (v_membri) then
-    raise exception 'Scegli il capitano tra i tuoi concorrenti.';
+  if c.moltiplicatore > 1 and (p_jolly is null or p_jolly <> all (v_azioni)) then
+    raise exception 'Scegli il jolly tra le tue azioni.';
   end if;
-  insert into fanta.squadre (utente_id, nome, capitano_id) values (u.id, trim(p_nome), p_capitano)
+  insert into fanta.squadre (utente_id, nome, jolly_id)
+  values (u.id, trim(p_nome), case when p_jolly = any (v_azioni) then p_jolly end)
   on conflict (utente_id) do update
-    set nome = excluded.nome, capitano_id = excluded.capitano_id, aggiornata = now();
-  delete from fanta.membri where utente_id = u.id;
-  insert into fanta.membri select u.id, x from unnest(v_membri) x;
+    set nome = excluded.nome, jolly_id = excluded.jolly_id, aggiornata = now();
+  delete from fanta.scelte where utente_id = u.id;
+  insert into fanta.scelte select u.id, x from unnest(v_azioni) x;
   return fanta.squadra(u.id);
 end $$;
 
@@ -287,14 +286,8 @@ begin
   perform fanta.solo_admin(p_token);
   return jsonb_build_object(
     'config', fanta.config_json(),
-    'concorrenti', fanta.elenco_concorrenti(true),
-    'bonus', fanta.elenco_bonus(),
+    'azioni', fanta.elenco_azioni(true),
     'classifica', fanta.classifica(),
-    'assegnazioni', coalesce((select jsonb_agg(jsonb_build_object(
-        'id', a.id, 'concorrente', c.nome, 'bonus', b.nome, 'punti', b.punti, 'quando', a.creato) order by a.id desc)
-      from fanta.assegnazioni a
-      join fanta.concorrenti c on c.id = a.concorrente_id
-      join fanta.bonus b on b.id = a.bonus_id), '[]'),
     'utenti', coalesce((select jsonb_agg(jsonb_build_object(
         'id', u.id, 'username', u.username, 'nome', u.nome, 'admin', u.is_admin,
         'squadra', fanta.squadra(u.id)) order by u.is_admin desc, u.nome)
@@ -317,69 +310,39 @@ begin
   update fanta.config set fase = p_fase where id = 1;
 end $$;
 
-create or replace function public.admin_salva_concorrente(
-  p_token text, p_id int, p_nome text, p_descrizione text, p_costo int) returns void
-language plpgsql security definer set search_path = '' as $$
-begin
-  perform fanta.solo_admin(p_token);
-  if trim(coalesce(p_nome, '')) = '' then raise exception 'Il nome e'' obbligatorio.'; end if;
-  if p_id is null then
-    insert into fanta.concorrenti (nome, descrizione, costo)
-    values (trim(p_nome), trim(coalesce(p_descrizione, '')), p_costo);
-  else
-    update fanta.concorrenti
-    set nome = trim(p_nome), descrizione = trim(coalesce(p_descrizione, '')), costo = p_costo
-    where id = p_id;
-  end if;
-end $$;
-
-create or replace function public.admin_elimina_concorrente(p_token text, p_id int) returns void
-language plpgsql security definer set search_path = '' as $$
-begin
-  perform fanta.solo_admin(p_token);
-  delete from fanta.concorrenti where id = p_id;
-end $$;
-
-create or replace function public.admin_salva_bonus(
-  p_token text, p_id int, p_nome text, p_punti int) returns void
+create or replace function public.admin_salva_azione(
+  p_token text, p_id int, p_nome text, p_punti int, p_costo int) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   perform fanta.solo_admin(p_token);
   if trim(coalesce(p_nome, '')) = '' then raise exception 'Il nome e'' obbligatorio.'; end if;
   if coalesce(p_punti, 0) = 0 then raise exception 'I punti devono essere diversi da zero.'; end if;
   if p_id is null then
-    insert into fanta.bonus (nome, punti) values (trim(p_nome), p_punti);
+    insert into fanta.azioni (nome, punti, costo) values (trim(p_nome), p_punti, p_costo);
   else
-    update fanta.bonus set nome = trim(p_nome), punti = p_punti where id = p_id;
+    update fanta.azioni set nome = trim(p_nome), punti = p_punti, costo = p_costo where id = p_id;
   end if;
 end $$;
 
-create or replace function public.admin_elimina_bonus(p_token text, p_id int) returns void
+create or replace function public.admin_elimina_azione(p_token text, p_id int) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   perform fanta.solo_admin(p_token);
-  delete from fanta.bonus where id = p_id;
+  delete from fanta.azioni where id = p_id;
 end $$;
 
-create or replace function public.admin_assegna(p_token text, p_concorrente int, p_bonus int) returns void
+create or replace function public.admin_segna(p_token text, p_id int, p_fatta boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   perform fanta.solo_admin(p_token);
-  insert into fanta.assegnazioni (concorrente_id, bonus_id) values (p_concorrente, p_bonus);
-end $$;
-
-create or replace function public.admin_annulla(p_token text, p_id int) returns void
-language plpgsql security definer set search_path = '' as $$
-begin
-  perform fanta.solo_admin(p_token);
-  delete from fanta.assegnazioni where id = p_id;
+  update fanta.azioni set fatta = p_fatta where id = p_id;
 end $$;
 
 create or replace function public.admin_azzera_punti(p_token text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   perform fanta.solo_admin(p_token);
-  delete from fanta.assegnazioni where true;
+  update fanta.azioni set fatta = false where fatta;
 end $$;
 
 -- Crea un account per ogni nome e restituisce le password, visibili solo ora.
@@ -438,8 +401,7 @@ begin
   for f in select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'accedi', 'esci', 'stato', 'salva_squadra', 'admin_stato', 'admin_config', 'admin_fase',
-      'admin_salva_concorrente', 'admin_elimina_concorrente', 'admin_salva_bonus',
-      'admin_elimina_bonus', 'admin_assegna', 'admin_annulla', 'admin_azzera_punti',
+      'admin_salva_azione', 'admin_elimina_azione', 'admin_segna', 'admin_azzera_punti',
       'admin_crea_account', 'admin_nuova_password', 'admin_elimina_account')
   loop
     execute format('revoke all on function %s from public', f);
