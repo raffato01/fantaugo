@@ -8,6 +8,8 @@ let senzaRete = false;
 // Sul telefono restano l'ultimo stato ricevuto e le scelte non ancora salvate.
 const STATO = 'fantaugo_stato';
 const BOZZA = 'fantaugo_bozza';
+const LETTO = 'fantaugo_regolamento';   // chi ha gia' letto il regolamento qui
+let regolamento = false;
 const leggi = (chiave) => {
   try { return JSON.parse(localStorage.getItem(chiave)); } catch { return null; }
 };
@@ -22,12 +24,14 @@ async function esci() {
   localStorage.removeItem(BOZZA);
   dati = null;
   bozza = null;
+  regolamento = false;
   mostra();
 }
 
 // Prende i dati nuovi. Con le iscrizioni aperte recupera le scelte in sospeso.
 function usa(nuovi) {
   dati = nuovi;
+  if (dati.config.fase === 'aperte' && leggi(LETTO) !== dati.io.id) regolamento = true;
   const sospesa = leggi(BOZZA);
   const base = dati.config.fase === 'aperte' && sospesa?.utente === dati.io.id ? sospesa : dati.squadra;
   const ids = new Set(dati.azioni.map((a) => a.id));
@@ -80,10 +84,14 @@ function gestisci(err) {
 // Ridisegna la pagina lasciando il cursore da tastiera dov'era.
 function mostra() {
   const fuoco = document.activeElement?.dataset?.k;
+  const inRegole = !!dati && regolamento;
   document.getElementById('esci').hidden = !dati;
-  document.body.className = dati?.config.fase === 'aperte' ? '' : 'notte';
+  document.getElementById('regolamento').hidden = !dati || inRegole;
+  document.body.className = dati?.config.fase === 'aperte' && !inRegole ? '' : 'notte';
   const viste = { aperte: vistaScelta, chiuse: vistaAttesa, pubblicata: vistaFinale };
-  const vista = dati ? viste[dati.config.fase]() : vistaAccesso();
+  let vista;
+  if (inRegole) vista = vistaRegolamento();
+  else vista = dati ? viste[dati.config.fase]() : vistaAccesso();
   if (dati?.config.fase === 'aperte') ricorda();
   pagina.replaceChildren(...[
     senzaRete && h('p', { class: 'rete', role: 'status' }, 'Senza connessione: vedi gli ultimi dati ricevuti.'),
@@ -138,6 +146,66 @@ function vistaAccesso() {
       if (r.admin) location.href = 'admin.html';
       else await carica();
     }),
+  ];
+}
+
+// Il regolamento: si apre da solo la prima volta, poi dal tasto in alto.
+// I numeri vengono dalle regole impostate dall'admin.
+function vistaRegolamento() {
+  const { budget, dimensione, moltiplicatore, fase } = dati.config;
+  const conJolly = moltiplicatore > 1;
+  const conMalus = dati.azioni.some((a) => a.punti < 0);
+  const voce = (titolo, ...testi) => [h('h3', {}, titolo), ...testi.filter(Boolean).map((t) => h('p', {}, t))];
+  return [h('section', { class: 'regolamento' },
+    h('h2', {}, 'Regolamento'),
+    h('p', {}, 'La sera di Natale Ugo dice messa. Tu devi indovinare cosa farà.'),
+    voce('La squadra',
+      `Hai ${plurale(budget, 'ugo', 'ughi')} per comprare fino a ${plurale(dimensione, 'azione', 'azioni')} dall'elenco${conMalus ? ', con almeno un malus' : ''}. Puoi anche prenderne meno. Gli ughi che avanzano non valgono punti.`),
+    voce('I bonus', 'Se Ugo fa un\'azione che hai scelto, guadagni i suoi punti. Se non la fa, prendi zero.'),
+    conMalus && voce('I malus',
+      'Ne devi prendere almeno uno. Se Ugo lo fa, perdi i suoi punti. Se non lo fa, non perdi niente.',
+      'Quindi scegli quello che secondo te Ugo non farà.'),
+    conJolly && voce('Il jolly',
+      `Una delle tue azioni è il jolly e vale ×${moltiplicatore}. Per sceglierlo tocca un'azione nella scalinata: sale in cima, sotto la cometa.`,
+      conMalus && 'Se metti il jolly su un malus, si moltiplicano i punti che perdi.'),
+    esempio(conJolly ? moltiplicatore : 1),
+    voce('Salvare',
+      'Dai un nome alla squadra e tocca "Salva squadra". Vale solo quando in basso leggi "Squadra salvata", e per salvare serve internet: fallo a casa.',
+      'Puoi cambiarla quante volte vuoi, finché non si chiudono le squadre all\'inizio della messa. Conta l\'ultima che hai salvato.'),
+    voce('Durante la messa',
+      'Contano le azioni che Ugo fa dall\'inizio della messa alla benedizione finale, avvisi compresi. Ogni azione conta una volta sola, anche se la ripete.',
+      'Non si può suggerire a Ugo cosa fare, né aiutarlo a farlo.',
+      'Se c\'è un dubbio decide chi organizza, e la decisione è definitiva.'),
+    voce('Chi vince',
+      'A fine serata la classifica compare qui, con le squadre di tutti. Vince chi ha più punti. A parità di punti si vince insieme.'),
+    h('button', {
+      type: 'button',
+      class: 'principale',
+      onclick: () => {
+        scrivi(LETTO, dati.io.id);
+        regolamento = false;
+        mostra();
+        scrollTo(0, 0);
+      },
+    }, fase === 'aperte' ? 'Ho capito, vai alla squadra' : 'Torna al gioco'))];
+}
+
+// Un conto d'esempio con azioni vere dell'elenco.
+function esempio(moltiplicatore) {
+  const bonus = dati.azioni.filter((a) => a.punti > 0);
+  const malus = dati.azioni.find((a) => a.punti < 0);
+  if (bonus.length < 3 || !malus) return null;
+  const [primo, secondo] = [bonus[Math.floor(bonus.length / 2)], bonus[bonus.length - 1]];
+  const punti = primo.punti * moltiplicatore;
+  const riga = (nome, nota, n, classe) => h('li', { class: classe },
+    h('span', {}, nome, nota && h('small', {}, nota)), h('b', {}, n === 0 ? '0' : segno(n)));
+  return [
+    h('h3', {}, 'Un esempio'),
+    h('ul', { class: 'rosa' },
+      riga(primo.nome, moltiplicatore > 1 ? `Lo fa, ed è il jolly: ${primo.punti} × ${moltiplicatore}` : 'Lo fa', punti),
+      riga(secondo.nome, 'Non lo fa', 0),
+      riga(malus.nome, 'Malus, e lo fa', malus.punti),
+      riga('Totale', null, punti + malus.punti, 'totale')),
   ];
 }
 
@@ -337,6 +405,11 @@ document.addEventListener('visibilitychange', controlla);
 window.addEventListener('online', controlla);
 
 document.getElementById('esci').addEventListener('click', esci);
+document.getElementById('regolamento').addEventListener('click', () => {
+  regolamento = true;
+  mostra();
+  scrollTo(0, 0);
+});
 if (token) {
   const ultimo = leggi(STATO);
   if (ultimo) usa(ultimo);

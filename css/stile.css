@@ -52,7 +52,14 @@ button:disabled { cursor: not-allowed; }
 .rete { background: var(--notte); color: var(--luce); margin: 0; padding: .5rem 0; max-width: none; box-shadow: 0 0 0 100vmax var(--notte); clip-path: inset(0 -100vmax); }
 .installa { margin: 2.5rem auto 0; max-width: 22rem; color: var(--tenue); text-align: center; }
 .pericolo { color: var(--malus); }
-#esci { border: 0; padding-inline: 0; text-decoration: underline; text-underline-offset: .2em; }
+#esci, #regolamento { border: 0; padding-inline: 0; text-decoration: underline; text-underline-offset: .2em; }
+
+.voci { display: flex; gap: 1.25rem; }
+.regolamento h3 { margin-top: 1.75rem; }
+.regolamento .rosa { max-width: 34rem; border-top: 1px solid var(--linea); margin-bottom: 1rem; }
+.regolamento .rosa li { border-bottom: 1px solid var(--linea); padding: .5rem 0; }
+.regolamento .rosa .totale { color: var(--luce); font-weight: 600; }
+.regolamento .principale { width: 100%; margin-top: 1rem; }
 
 .accesso { max-width: 22rem; margin: 2rem auto 0; }
 .accesso button { width: 100%; }
