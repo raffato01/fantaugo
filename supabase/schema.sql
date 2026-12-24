@@ -388,6 +388,18 @@ begin
   return jsonb_build_object('nome', u.nome, 'username', u.username, 'password', v_pass);
 end $$;
 
+-- Password nuove per tutti i giocatori: o cambiano tutte o nessuna.
+create or replace function public.admin_rigenera_password(p_token text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare u record; r jsonb := '[]';
+begin
+  perform fanta.solo_admin(p_token);
+  for u in select id from fanta.utenti where not is_admin order by nome, id loop
+    r := r || public.admin_nuova_password(p_token, u.id);
+  end loop;
+  return r;
+end $$;
+
 create or replace function public.admin_elimina_account(p_token text, p_id int) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -407,7 +419,7 @@ begin
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'accedi', 'esci', 'stato', 'salva_squadra', 'admin_stato', 'admin_config', 'admin_fase',
       'admin_salva_azione', 'admin_elimina_azione', 'admin_segna', 'admin_azzera_punti',
-      'admin_crea_account', 'admin_nuova_password', 'admin_elimina_account')
+      'admin_crea_account', 'admin_nuova_password', 'admin_rigenera_password', 'admin_elimina_account')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

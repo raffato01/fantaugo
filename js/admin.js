@@ -8,13 +8,32 @@ const FASI = {
 };
 let dati = null;
 let scheda = 'Serata';
-let credenziali = [];   // password appena create, tenute solo in memoria
+// Il database conosce solo le password cifrate. Per poter ristampare i biglietti
+// questo dispositivo ne tiene una copia, cancellata quando si esce.
+const BIGLIETTI = 'fantaugo_biglietti';
+let credenziali = [];
+try { credenziali = JSON.parse(localStorage.getItem(BIGLIETTI)) || []; } catch { /* copia illeggibile */ }
+let bigliettiAperti = false;
+
+function tieni(elenco) {
+  credenziali = elenco;
+  try {
+    if (elenco.length) localStorage.setItem(BIGLIETTI, JSON.stringify(elenco));
+    else localStorage.removeItem(BIGLIETTI);
+  } catch { /* restano in memoria */ }
+}
+
+function aggiungiBiglietti(nuovi) {
+  const cambiati = new Set(nuovi.map((c) => c.username));
+  tieni([...credenziali.filter((c) => !cambiati.has(c.username)), ...nuovi].sort((a, b) => a.nome.localeCompare(b.nome, 'it')));
+  bigliettiAperti = true;
+}
 
 function gestisci(err) {
   if (err.sessione || err.message === 'Serve un account admin.') {
     impostaToken(null);
     dati = null;
-    credenziali = [];
+    bigliettiAperti = false;
     mostra();
     avviso(err.sessione ? 'Sessione scaduta: entra di nuovo.' : err.message, true);
   } else avviso(err.message, true);
@@ -22,6 +41,8 @@ function gestisci(err) {
 
 async function carica() {
   dati = await conToken('admin_stato');
+  const esistenti = new Set(dati.utenti.map((u) => u.username));
+  if (credenziali.some((c) => !esistenti.has(c.username))) tieni(credenziali.filter((c) => esistenti.has(c.username)));
   mostra();
 }
 
@@ -33,8 +54,8 @@ async function fai(funzione, parametri, messaggio) {
   pagina.setAttribute('aria-busy', 'true');
   try {
     const r = await conToken(funzione, parametri);
-    if (Array.isArray(r)) credenziali.push(...r);
-    else if (r?.password) credenziali.push(r);
+    if (Array.isArray(r)) aggiungiBiglietti(r);
+    else if (r?.password) aggiungiBiglietti([r]);
     await carica();
     avviso(messaggio);
     return true;
@@ -214,7 +235,7 @@ function riquadroCredenziali() {
   const indirizzo = new URL('./', location.href).href;
   return h('section', { class: 'credenziali' },
     h('h3', {}, 'Credenziali da consegnare'),
-    h('p', {}, 'Stampale o copiale adesso: se chiudi o ricarichi la pagina, le password non si possono più rivedere, solo rigenerare.'),
+    h('p', {}, 'Restano salvate solo su questo dispositivo, finché non premi Esci. Da un altro dispositivo si possono solo rigenerare.'),
     h('div', { class: 'biglietti' }, credenziali.map((c) => h('div', { class: 'biglietto' },
       h('strong', {}, c.nome),
       h('span', {}, 'Utente: ', h('code', {}, c.username)),
@@ -236,32 +257,51 @@ function riquadroCredenziali() {
       }, 'Copia tutto'),
       h('button', {
         type: 'button',
-        onclick: () => {
-          if (confirm('Le hai salvate? Non si potranno più rivedere.')) { credenziali = []; mostra(); }
-        },
+        onclick: () => { bigliettiAperti = false; mostra(); },
       }, 'Nascondi')));
 }
 
 function rigaAccount(u) {
-  const dimentica = () => { credenziali = credenziali.filter((c) => c.username !== u.username); };
   return h('li', {},
     h('span', {}, h('strong', {}, u.nome), ` ${u.username}`, h('small', {}, problema(u) || u.squadra.nome)),
     h('button', {
       type: 'button',
       onclick: () => {
         if (!confirm(`Creare una nuova password per ${u.nome}? Quella vecchia smette di funzionare.`)) return;
-        dimentica();
         fai('admin_nuova_password', { p_id: u.id }, 'Nuova password creata');
       },
     }, 'Nuova password'),
     h('button', {
       type: 'button',
       class: 'pericolo',
-      onclick: async () => {
-        if (!confirm(`Eliminare l'account di ${u.nome} e la sua squadra?`)) return;
-        if (await fai('admin_elimina_account', { p_id: u.id }, 'Account eliminato')) { dimentica(); mostra(); }
+      onclick: () => {
+        if (confirm(`Eliminare l'account di ${u.nome} e la sua squadra?`)) fai('admin_elimina_account', { p_id: u.id }, 'Account eliminato');
       },
     }, 'Elimina'));
+}
+
+// Ristampa dei biglietti salvati qui e password nuove per tutti.
+function comandiBiglietti(giocatori) {
+  if (!giocatori.length) return null;
+  const senza = giocatori.length - credenziali.length;
+  return [
+    h('div', { class: 'comandi' },
+      credenziali.length > 0 && !bigliettiAperti && h('button', {
+        type: 'button',
+        class: 'principale',
+        onclick: () => { bigliettiAperti = true; mostra(); },
+      }, 'Ristampa i biglietti'),
+      h('button', {
+        type: 'button',
+        class: 'pericolo',
+        onclick: () => {
+          if (confirm(`Creare password nuove per tutti e ${giocatori.length} i giocatori? Quelle già consegnate smettono di funzionare e chi è dentro deve rientrare. Le squadre restano.`)) {
+            fai('admin_rigenera_password', {}, 'Password rigenerate: stampa i biglietti');
+          }
+        },
+      }, 'Rigenera tutte le password')),
+    senza > 0 && h('p', { class: 'nota' }, `Su questo dispositivo ${senza === 1 ? 'manca il biglietto di 1 giocatore' : `mancano i biglietti di ${senza} giocatori`}. Per averli bisogna rigenerare le password.`),
+  ];
 }
 
 function vistaAccount() {
@@ -270,7 +310,8 @@ function vistaAccount() {
   const pronte = giocatori.filter((u) => !problema(u)).length;
   return [
     h('h2', {}, 'Account'),
-    credenziali.length > 0 && riquadroCredenziali(),
+    bigliettiAperti && credenziali.length > 0 && riquadroCredenziali(),
+    comandiBiglietti(giocatori),
     h('label', { for: 'nomi' }, 'Un nome per riga: utente e password si creano da soli'),
     nomi,
     h('button', {
@@ -283,7 +324,7 @@ function vistaAccount() {
     }, 'Crea account'),
     h('h3', {}, `${plurale(giocatori.length, 'giocatore', 'giocatori')}, ${plurale(pronte, 'squadra pronta', 'squadre pronte')}`),
     h('ul', { class: 'righe' }, giocatori.map(rigaAccount)),
-  ];
+  ].flat();
 }
 
 // ---------------------------------------------------- Classifica e regole
@@ -323,14 +364,14 @@ function vistaRegole() {
 }
 
 document.getElementById('esci').addEventListener('click', async () => {
-  if (credenziali.length && !confirm('Le password appena create non si potranno più rivedere. Uscire?')) return;
+  if (credenziali.length && !confirm('Uscendo si cancellano i biglietti salvati su questo dispositivo. Uscire?')) return;
   try { await conToken('esci'); } catch { /* si esce comunque */ }
   impostaToken(null);
   dati = null;
-  credenziali = [];
+  tieni([]);
+  bigliettiAperti = false;
   mostra();
 });
-window.addEventListener('beforeunload', (e) => { if (credenziali.length) e.preventDefault(); });
 
 mostra();
 if (token) carica().catch(gestisci);

@@ -1,6 +1,6 @@
 // Tiene sul telefono i file dell'app, cosi' si apre anche senza segnale.
 // VERSIONE deve coincidere con il numero ?v= in index.html e admin.html.
-const VERSIONE = '6';
+const VERSIONE = '7';
 const CACHE = `fantaugo-${VERSIONE}`;
 const FILE = [
   './',
