@@ -275,7 +275,7 @@ function vistaScelta() {
     }),
     !dati.azioni.length && h('p', { class: 'vuoto' }, 'Le azioni non sono ancora state inserite. Torna più tardi.'),
     elencoScelta('Bonus', 'Se Ugo li fa, guadagni punti.', dati.azioni.filter((a) => a.punti > 0), resto, manca ? posti - 1 : posti),
-    elencoScelta('Malus', 'Prendine almeno uno. Se Ugo lo fa, perdi punti.', dati.azioni.filter((a) => a.punti < 0), resto, posti),
+    elencoScelta('Malus', 'Prendine almeno uno: scegli quello che secondo te Ugo NON farà. Se lo fa, perdi i punti.', dati.azioni.filter((a) => a.punti < 0), resto, posti),
     barra(),
   ].flat();
 }

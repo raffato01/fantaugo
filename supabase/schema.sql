@@ -86,14 +86,14 @@ select * from (values
   ('Ringrazia il coro', 5, 20),
   ('Nomina il Papa nella predica', 5, 20),
   ('Fa gli auguri ai nonni', 5, 15),
-  ('Tossisce o starnutisce al microfono', -5, 15),
+  ('Tossisce o starnutisce al microfono', -10, 10),
   ('Perde il segno sul libro', -10, 10),
   ('Rimprovera chi fa rumore', -10, 10),
   ('Dice "e concludo" ma va avanti', -10, 10),
   ('Ha problemi con il microfono', -10, 10),
-  ('Inizia con più di 5 minuti di ritardo', -15, 5),
-  ('Sbaglia il nome di qualcuno', -15, 5),
-  ('Fa una predica oltre i 20 minuti', -15, 5)
+  ('Inizia con più di 5 minuti di ritardo', -10, 10),
+  ('Sbaglia il nome di qualcuno', -10, 10),
+  ('Fa una predica oltre i 20 minuti', -10, 10)
 ) as bozza (nome, punti, costo)
 where not exists (select 1 from fanta.azioni);
 
